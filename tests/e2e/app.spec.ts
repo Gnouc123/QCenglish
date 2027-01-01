@@ -380,6 +380,15 @@ test.describe('nghe chép', () => {
   });
 });
 
+test('kho dữ liệu điền sẵn là tên mới, máy đã kết nối giữ kho đã lưu', async ({ page }) => {
+  await open(page, '#/cai-dat');
+  await expect(page.getByLabel('Kho dữ liệu')).toHaveValue('Gnouc123/QCenglish-data');
+  await connect(page);
+  await ready(page);
+  await page.reload();
+  await expect(page.getByLabel('Kho dữ liệu')).toHaveValue('chu/kho');
+});
+
 test.describe('mất mạng, mạng yếu', () => {
   test.use({ serviceWorkers: 'allow' });
   let site: Site;

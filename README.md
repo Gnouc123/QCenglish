@@ -2,7 +2,7 @@
 
 Trang học tiếng Anh cá nhân: học từ theo lịch ôn FSRS, luyện đề TOEIC, nghe chép.
 
-Trang: https://quoccuong9969ag-oss.github.io/QCenglish/
+Trang: https://gnouc123.github.io/QCenglish/
 
 Kho này chỉ có code. Kho từ, đề thi và nhật ký học nằm trong một kho riêng tư; trang đọc và ghi kho đó bằng mã truy cập mà người dùng dán vào màn hình Cài đặt. Trang không gọi dịch vụ AI và không theo dõi người dùng.
 
