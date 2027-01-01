@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## 1.0.2 – 01/01/2027
+
+- Tên kho dữ liệu điền sẵn và địa chỉ trang đổi sang tài khoản Gnouc123. Máy đang kết nối giữ nguyên cài đặt đã lưu.
+
 ## 1.0.1 – 01/01/2027
 
 - Mạng yếu: trang chờ mạng tối đa 1 giây rồi mở bản đã lưu trên máy, không còn màn hình trắng kéo dài.

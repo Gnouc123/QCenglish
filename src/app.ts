@@ -8,7 +8,7 @@ import { CAUSE_TEXT, GitHub, GitHubError, type Conn } from './store/github';
 import { addEvent, openLocal, patchMap, pendingCount, putDoc, type DB } from './store/local';
 import { sync } from './store/sync';
 
-export const DATA_REPO = 'quoccuong9969ag-oss/QCenglish-data';
+export const DATA_REPO = 'Gnouc123/QCenglish-data';
 export type SyncState = { state: 'off' | 'busy' | 'ok' | 'error'; text: string; pending: number };
 
 export class App extends EventTarget {
