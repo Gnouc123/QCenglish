@@ -1,6 +1,8 @@
 // Chỉ lưu file của trang. Không bao giờ lưu lời gọi tới GitHub.
 const CACHE = 'qcenglish-__VERSION__';
 const FILES = __FILES__;
+/** Chờ mạng tối đa bấy nhiêu mili giây khi mở trang, quá thì mở bản đã lưu. */
+const WAIT = 1000;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
@@ -15,12 +17,19 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+/** Mạng trả lời kịp thì lấy bản mới nhất. Mạng chậm hoặc mất thì mở bản đã lưu; chưa có bản lưu thì chờ mạng tiếp. */
+async function openPage(request) {
+  const net = fetch(request);
+  const late = new Promise((ok) => setTimeout(ok, WAIT));
+  const res = await Promise.race([net.catch(() => undefined), late]);
+  return res ?? (await caches.match('./', { cacheName: CACHE, ignoreVary: true })) ?? net;
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
   if (e.request.mode === 'navigate') {
-    // Có mạng thì lấy bản mới nhất, mất mạng thì mở bản đã lưu.
-    e.respondWith(fetch(e.request).catch(async () => (await caches.match('./', { cacheName: CACHE, ignoreVary: true })) ?? Response.error()));
+    e.respondWith(openPage(e.request));
     return;
   }
   e.respondWith(
