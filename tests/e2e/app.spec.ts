@@ -1,7 +1,7 @@
 import { parseLog } from '../../src/core/log';
 import type { Exam } from '../../src/core/exam';
 import { exam, range, word } from '../fixtures/data';
-import { connect, expect, FakeGitHub, makePdf, open, plug, ready, serveDist, test } from '../fixtures/page';
+import { connect, expect, FakeGitHub, makePdf, open, plug, ready, serveDist, test, type Site } from '../fixtures/page';
 import type { Page } from '@playwright/test';
 
 const SCREENS = ['hom-nay', 'tu-vung', 'phong-thi', 'nghe-chep', 'thong-ke', 'cai-dat'];
@@ -380,11 +380,15 @@ test.describe('nghe chép', () => {
   });
 });
 
-test.describe('mất mạng', () => {
+test.describe('mất mạng, mạng yếu', () => {
   test.use({ serviceWorkers: 'allow' });
-  // Tắt hẳn máy chủ thay vì giả lập mất mạng, vì Firefox và WebKit không giả lập được cho service worker.
-  test('mở lại trang khi mất mạng vẫn học được', async ({ page, hub }) => {
-    const site = await serveDist();
+  let site: Site;
+  test.beforeEach(async () => void (site = await serveDist()));
+  test.afterEach(() => site.close());
+
+  const release = (page: Page) => page.locator('meta[name="ban"]').getAttribute('content');
+  /** Kết nối, lấy dữ liệu về máy rồi bật service worker. */
+  async function install(page: Page, hub: FakeGitHub): Promise<void> {
     await page.goto(site.url);
     await connect(page, 'may-thu', 'ma-thu', site.url);
     await ready(page);
@@ -396,7 +400,22 @@ test.describe('mất mạng', () => {
       window.fetch = (...a) => (String(a[0]).includes('api.github.com') ? Promise.reject(new TypeError('mất mạng')) : real(...a));
     });
     await page.reload();
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+  }
+  /** Mở lại trang, trả về số mili giây tới khi thấy tiêu đề màn hình. */
+  async function reopen(page: Page): Promise<number> {
+    const t = Date.now();
+    await page.reload({ waitUntil: 'commit' });
+    await expect(page.locator('.view h1').first()).toBeAttached();
+    return Date.now() - t;
+  }
+  /** Đợi service worker mới tải xong và nằm chờ. */
+  const updated = (page: Page) => expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
+  const dropCache = (page: Page) => page.evaluate(async () => { for (const k of await caches.keys()) await (await caches.open(k)).delete('./', { ignoreVary: true }); });
+
+  // Tắt hẳn máy chủ thay vì giả lập mất mạng, vì Firefox và WebKit không giả lập được cho service worker.
+  test('mở lại trang khi mất mạng vẫn học được', async ({ page, hub }) => {
+    await install(page, hub);
     await site.close();
     await page.reload();
     for (const s of SCREENS) {
@@ -407,5 +426,67 @@ test.describe('mất mạng', () => {
     await expect(card(page)).toHaveText('tu1');
     const cached = await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => r.url)))).flat());
     expect(cached.filter((u) => !u.startsWith(new URL(page.url()).origin))).toEqual([]);
+  });
+
+  test('mạng trả lời kịp thì dùng bản trên mạng, chậm hoặc treo thì mở bản đã lưu', async ({ page, hub }) => {
+    await install(page, hub);
+    // Chỉ đổi trang trên máy chủ, chưa cho service worker mới, để biết trang đến từ đâu.
+    site.worker = false;
+    site.release = 'moi';
+    site.delay = 200;
+    await reopen(page);
+    expect(await release(page)).toBe('moi');
+    for (const delay of [5000, Infinity]) {
+      site.delay = delay;
+      expect(await reopen(page)).toBeLessThan(4500);
+      expect(await release(page)).toBe('cu');
+    }
+  });
+
+  test('chưa có bản lưu thì chờ mạng tới cùng, mất mạng mới báo lỗi', async ({ page, hub }) => {
+    await install(page, hub);
+    await dropCache(page);
+    for (const delay of [200, 5000]) {
+      site.delay = delay;
+      await page.reload();
+      await expect(page.locator('.view h1').first()).toBeAttached();
+    }
+    site.delay = Infinity;
+    const hung = page.reload({ waitUntil: 'commit' }).then(() => 'mở được', () => 'lỗi');
+    expect(await Promise.race([hung, page.waitForTimeout(2500).then(() => 'còn chờ')])).toBe('còn chờ');
+    await site.close();
+    expect(await hung).toBe('lỗi');
+  });
+
+  test('đăng bản mới: mở lại hai lần thì có bản mới, kể cả khi mạng treo', async ({ page, hub, context }) => {
+    await install(page, hub);
+    site.release = 'moi';
+    await reopen(page);
+    await updated(page);
+    // Service worker mới chỉ thay bản cũ khi không còn trang nào mở. Đợi nó thay xong từ một địa chỉ ngoài phạm vi của trang.
+    const next = await context.newPage();
+    await next.goto(new URL('/ngoai', site.url).href);
+    await page.close();
+    await expect.poll(() => next.evaluate(async () => (await caches.keys()).every((k) => k.startsWith('qcenglish-moi-')))).toBe(true);
+    site.delay = Infinity;
+    await next.goto(site.url, { waitUntil: 'commit' });
+    await expect(next.locator('.view h1').first()).toBeAttached();
+    expect(await release(next)).toBe('moi');
+  });
+
+  test('đang làm đề thi mà có bản mới thì trang không tự tải lại', async ({ page, hub }) => {
+    putExam(hub);
+    await install(page, hub);
+    await open(page, '#/phong-thi', site.url);
+    await page.getByRole('button', { name: 'Thi cả đề' }).click();
+    await expect(page.locator('.split')).toBeVisible();
+    await page.evaluate(() => Object.assign(window, { dangThi: true }));
+    site.release = 'moi';
+    await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()));
+    await updated(page);
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => 'dangThi' in window)).toBe(true);
+    await expect(page.locator('.split')).toBeVisible();
+    expect(await release(page)).toBe('cu');
   });
 });

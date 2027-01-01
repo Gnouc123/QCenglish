@@ -50,14 +50,22 @@ export async function plug(ctx: BrowserContext, hub: FakeGitHub): Promise<void> 
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 
-/** Máy chủ riêng cho một kiểm thử, để tắt được giữa chừng. */
-export async function serveDist(): Promise<{ url: string; worker: boolean; close(): Promise<void> }> {
-  const site = { url: '', worker: false, close: () => Promise.resolve() };
+/** Máy chủ riêng: tắt được giữa chừng, trả trang chậm `delay` mili giây (Infinity là treo), đăng bản mới bằng cách đổi `release`. */
+export interface Site { url: string; worker: boolean; delay: number; release: string; close(): Promise<void> }
+
+export async function serveDist(): Promise<Site> {
+  const site: Site = { url: '', worker: false, delay: 0, release: 'cu', close: () => Promise.resolve() };
   const server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://x').pathname.replace('/QCenglish/', '') || 'index.html';
     const file = `dist/${path}`;
-    if (path.includes('..') || !existsSync(file) || (path === 'sw.js' && !site.worker)) return void res.writeHead(404).end();
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', vary: 'Origin' }).end(readFileSync(file));
+    if (path.includes('..') || !existsSync(file) || (path === 'sw.js' && !site.worker)) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('404');
+    let body: Buffer | string = readFileSync(file);
+    if (path === 'index.html') body = body.toString().replace('</head>', `<meta name="ban" content="${site.release}"></head>`);
+    if (path === 'sw.js') body = body.toString().replace("'qcenglish-", `'qcenglish-${site.release}-`);
+    const send = () => res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', vary: 'Origin' }).end(body);
+    // Chỉ làm chậm lượt mở trang, không làm chậm lượt service worker tải file để lưu.
+    if (path !== 'index.html' || !site.delay || !req.headers.accept?.includes('text/html')) send();
+    else if (site.delay !== Infinity) setTimeout(send, site.delay);
   });
   await new Promise<void>((ok) => server.listen(0, 'localhost', ok));
   site.url = `http://localhost:${(server.address() as AddressInfo).port}/QCenglish/`;
